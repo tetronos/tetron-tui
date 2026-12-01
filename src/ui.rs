@@ -587,7 +587,14 @@ fn draw_invite(f: &mut Frame, network: &str, code: &str, id: &str, qr: &str, app
     let qr = share.map_or(qr, |(_, q)| q.as_str());
     let qr_w = qr.lines().map(|l| l.chars().count()).max().unwrap_or(0) as u16;
     let qr_h = qr.lines().count() as u16;
-    let w = (qr_w.max(66) + 4).min(f.area().width);
+    // Wide enough for the whole code (or URL) and id on one line (TUI-INVITE-004).
+    let text_w = match share {
+        Some((url, _)) => url.chars().count(),
+        None => code.chars().count(),
+    }
+    .max(id.chars().count()) as u16
+        + 6;
+    let w = (qr_w.max(text_w).max(66) + 4).min(f.area().width);
     let h = (qr_h + 9).min(f.area().height);
     let area = centered(f.area(), w, h);
     hits.invite_card = Some(area);
@@ -983,6 +990,16 @@ mod invite_tests {
         }
         let kinds: Vec<_> = app.hits.invite_btns.iter().map(|(_, b)| *b).collect();
         assert!(kinds == [InviteBtn::Copy, InviteBtn::Save, InviteBtn::Share, InviteBtn::Select, InviteBtn::Close]);
+    }
+
+    #[test]
+    fn invite_card_shows_a_long_code_on_one_line() {
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let mut app = App::new(tx);
+        let code: String = (0..86).map(|i| (b'A' + (i % 26) as u8) as char).collect();
+        app.mode = Mode::Invite { network: "n".into(), code: code.clone(), id: "i".into(), qr: "##\n##".into() };
+        let s = screen(&mut app);
+        assert!(s.lines().any(|l| l.contains(&code)), "code wrapped");
     }
 
     fn click(app: &mut App, x: u16, y: u16) {
