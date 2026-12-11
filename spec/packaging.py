@@ -12,6 +12,19 @@ class DebReleaseAsset(Requirement):
     """
 
 
+class MuslStaticDeb(Requirement):
+    """REQUIREMENT-ID: PORTABILITY-001
+
+    Each release also publishes static musl binaries,
+    tetron-tui-linux-x86_64-musl and tetron-tui-linux-aarch64-musl, and the
+    amd64 and arm64 .deb are built from them, as tetron core's are. A static
+    binary has no glibc dependency, so the package installs and runs on old
+    systems such as Ubuntu 20.04 (glibc 2.31), where the gnu build, made on
+    ubuntu-22.04, needs glibc 2.34 and fails to install. The gnu binaries
+    keep their names (DEB-004).
+    """
+
+
 class DebBuiltByPinnedAction(Requirement):
     """REQUIREMENT-ID: DEB-002
 
