@@ -15,6 +15,18 @@ const C_OK: Color = Color::Green;
 const C_WARN: Color = Color::Yellow;
 const C_BAD: Color = Color::Red;
 const C_ACCENT: Color = Color::Cyan;
+/// Background of a dimmed button. One of the eight base colours, unlike
+/// [`C_DIM`], so it shows on the Linux console (TUI-COLOR-001).
+const C_BTN_DIM: Color = Color::Gray;
+
+const SIDEBAR_MIN: u16 = 24;
+/// Window width at which the sidebar and the peers table just fit.
+const BASE_WIDTH: u16 = 80;
+/// Narrowest network name column (sidebar) and host column (peers table).
+const NET_MIN: u16 = 12;
+const HOST_MIN: u16 = 13;
+/// Width of the peers table without its host column.
+const PEER_FIXED: u16 = 43;
 
 pub fn draw(f: &mut Frame, app: &mut App) {
     let mut hits = Hits::default();
@@ -34,7 +46,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     } else {
         let body = Layout::default()
             .direction(Direction::Horizontal)
-            .constraints([Constraint::Length(24), Constraint::Min(1)])
+            .constraints([Constraint::Length(sidebar_width(f.area().width, app)), Constraint::Min(1)])
             .split(rows[1]);
         draw_sidebar(f, body[0], app, &mut hits);
         draw_main(f, body[1], app, &mut hits);
@@ -57,6 +69,17 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     }
 
     app.hits = hits;
+}
+
+/// Sidebar width: columns beyond [`BASE_WIDTH`] go to names, shared with the
+/// peers table's host column when both need them (TUI-NAME-001).
+fn sidebar_width(width: u16, app: &App) -> u16 {
+    let extra = width.saturating_sub(BASE_WIDTH);
+    let nets = app.snapshot.iter().flat_map(|s| s.networks.iter().map(|n| n.name.as_str()));
+    let hosts = app.cur_net().into_iter().flat_map(|n| n.peers.iter().map(|p| p.hostname.as_str()));
+    let net_need = longest(nets).saturating_sub(NET_MIN);
+    let host_need = longest(hosts).saturating_sub(HOST_MIN);
+    SIDEBAR_MIN + net_need.min((extra / 2).max(extra.saturating_sub(host_need)))
 }
 
 fn draw_statusbar(f: &mut Frame, area: Rect, app: &App) {
@@ -87,7 +110,7 @@ fn draw_statusbar(f: &mut Frame, area: Rect, app: &App) {
 /// The toolbar buttons for the current state (daemon up vs down).
 fn toolbar_buttons(app: &App) -> Vec<(&'static str, Btn, Color)> {
     if app.snapshot.is_none() {
-        vec![("start", Btn::Start, C_OK), ("help", Btn::Help, C_ACCENT), ("quit", Btn::Quit, C_DIM)]
+        vec![("start", Btn::Start, C_OK), ("help", Btn::Help, C_ACCENT), ("quit", Btn::Quit, C_BTN_DIM)]
     } else {
         vec![
             ("connect", Btn::Connect, C_OK),
@@ -98,8 +121,8 @@ fn toolbar_buttons(app: &App) -> Vec<(&'static str, Btn, Color)> {
             ("new net", Btn::NewNet, C_ACCENT),
             ("join", Btn::Join, C_ACCENT),
             ("stop", Btn::Stop, C_BAD),
-            ("help", Btn::Help, C_DIM),
-            ("quit", Btn::Quit, C_DIM),
+            ("help", Btn::Help, C_BTN_DIM),
+            ("quit", Btn::Quit, C_BTN_DIM),
         ]
     }
 }
@@ -150,6 +173,8 @@ fn draw_sidebar(f: &mut Frame, area: Rect, app: &App, hits: &mut Hits) {
     let inner = block.inner(area);
     f.render_widget(block, area);
 
+    // Marker, dot and member count take 10 columns of the inner width.
+    let name_w = usize::from(inner.width.saturating_sub(10).max(NET_MIN));
     let mut lines: Vec<Line> = Vec::new();
     if let Some(s) = &app.snapshot {
         for (i, net) in s.networks.iter().enumerate() {
@@ -164,7 +189,7 @@ fn draw_sidebar(f: &mut Frame, area: Rect, app: &App, hits: &mut Hits) {
             };
             lines.push(Line::from(vec![
                 Span::styled(marker, Style::new().fg(C_ACCENT)),
-                Span::styled(format!("{:<12}", trunc(&net.name, 12)), name_style),
+                Span::styled(format!("{:<name_w$}", trunc(&net.name, name_w)), name_style),
                 Span::styled(dot, Style::new().fg(dcol)),
                 Span::styled(format!(" {}/{}", net.connected(), net.member_count), Style::new().fg(C_DIM)),
             ]));
@@ -226,8 +251,9 @@ fn below_sel_peer(f: &mut Frame, area: Rect, app: &App) -> Rect {
 }
 
 fn draw_net_header(f: &mut Frame, area: Rect, net: &NetSnap) {
+    let name_w = usize::from(area.width).saturating_sub(net.role.len() + 8);
     let l1 = Line::from(vec![
-        Span::styled(trunc(&net.name, 24), Style::new().fg(C_ACCENT).bold()),
+        Span::styled(trunc(&net.name, name_w), Style::new().fg(C_ACCENT).bold()),
         Span::styled(format!("   role {}", net.role), Style::new().fg(C_DIM)),
     ]);
     let l2 = Line::from(vec![Span::styled(
@@ -287,6 +313,9 @@ fn draw_peers(f: &mut Frame, area: Rect, net: &NetSnap, sel: usize, scroll: &std
         hits.peers.push((Rect { x: table_area.x, y: table_area.y + 1 + j as u16, width: table_area.width, height: 1 }, i));
     }
 
+    let host_w = longest(net.peers.iter().map(|p| p.hostname.as_str()))
+        .min(table_area.width.saturating_sub(PEER_FIXED))
+        .max(HOST_MIN);
     let header = Row::new(["", "host", "ip", "via", "rtt", "last"])
         .style(Style::new().fg(C_DIM).bold());
     let now = unix_now();
@@ -308,7 +337,7 @@ fn draw_peers(f: &mut Frame, area: Rect, net: &NetSnap, sel: usize, scroll: &std
             let fg = |c: Color| if i == sel { on_selected(c) } else { c };
             let r = Row::new([
                 Cellish(mark.to_string(), fg(mcol)),
-                Cellish(trunc(&p.hostname, 12), fg(Color::Reset)),
+                Cellish(trunc(&p.hostname, host_w.into()), fg(Color::Reset)),
                 Cellish(p.ip.clone(), fg(C_DIM)),
                 Cellish(via.to_string(), fg(vcol)),
                 Cellish(fmt_rtt(rtt), fg(color_rtt(rtt))),
@@ -325,7 +354,7 @@ fn draw_peers(f: &mut Frame, area: Rect, net: &NetSnap, sel: usize, scroll: &std
 
     let widths = [
         Constraint::Length(2),
-        Constraint::Length(13),
+        Constraint::Length(host_w),
         Constraint::Length(16),
         Constraint::Length(7),
         Constraint::Length(7),
@@ -366,7 +395,10 @@ fn draw_transport(f: &mut Frame, area: Rect, peer: Option<&PeerSnap>) {
     let (via, vcol) = conn_type_str(&c.conn_type);
     let mut lines = vec![
         Line::from(vec![
-            Span::styled(trunc(&p.hostname, 24), Style::new().bold()),
+            Span::styled(
+                trunc(&p.hostname, usize::from(area.width).saturating_sub(p.ip.len() + 3)),
+                Style::new().bold(),
+            ),
             Span::styled(format!("   {}", p.ip), Style::new().fg(C_DIM)),
         ]),
         Line::from(vec![
@@ -650,7 +682,7 @@ fn draw_invite(f: &mut Frame, network: &str, code: &str, id: &str, qr: &str, app
         ("w", "save", InviteBtn::Save, C_ACCENT),
         ("s", share_label, InviteBtn::Share, C_OK),
         ("m", if app.mouse_on { "select text" } else { "mouse on" }, InviteBtn::Select, C_ACCENT),
-        ("Esc", "close", InviteBtn::Close, C_DIM),
+        ("Esc", "close", InviteBtn::Close, C_BTN_DIM),
     ];
     let full: u16 = btns.iter().map(|(k, l, _, _)| (k.len() + l.len() + 3) as u16).sum::<u16>() + btns.len() as u16 - 1;
     let compact = full > inner.width;
@@ -686,7 +718,15 @@ fn draw_invite(f: &mut Frame, network: &str, code: &str, id: &str, qr: &str, app
 /// Enter on the highlighted row mints.
 fn draw_pick_net(f: &mut Frame, app: &App, sel: usize, hits: &mut Hits) {
     let nets = app.snapshot.as_ref().map_or(&[][..], |s| &s.networks[..]);
-    let w = 60u16.min(f.area().width.saturating_sub(2));
+    let labels: Vec<String> = nets
+        .iter()
+        .enumerate()
+        .map(|(i, n)| format!(" {} {}  ({}, {})", i + 1, n.name, n.role, n.subnet))
+        .collect();
+    let w = longest(labels.iter().map(String::as_str))
+        .saturating_add(3)
+        .max(60)
+        .min(f.area().width.saturating_sub(2));
     let h = nets.len() as u16 + 4;
     let area = centered(f.area(), w, h);
     f.render_widget(Clear, area);
@@ -697,14 +737,13 @@ fn draw_pick_net(f: &mut Frame, app: &App, sel: usize, hits: &mut Hits) {
     let inner = block.inner(area);
     f.render_widget(block, area);
     hits.pick_rows.clear();
-    for (i, n) in nets.iter().enumerate() {
+    for (i, label) in labels.into_iter().enumerate() {
         let rect = Rect { x: inner.x, y: inner.y + i as u16, width: inner.width, height: 1 };
         if rect.y >= inner.y + inner.height.saturating_sub(1) {
             break;
         }
         hits.pick_rows.push(rect);
         let style = if i == sel { Style::new().fg(Color::Black).bg(C_ACCENT).bold() } else { Style::new() };
-        let label = format!(" {} {}  ({}, {})", i + 1, n.name, n.role, n.subnet);
         f.render_widget(Paragraph::new(Span::styled(label, style)), rect);
     }
     f.render_widget(
@@ -738,7 +777,7 @@ fn draw_confirm(f: &mut Frame, prompt: &str, verb: &str, hits: &mut Hits) {
     let nr = Rect { x: x0 + yw + gap, y: row, width: nw, height: 1 };
     hits.confirm_yes = Some(yr);
     f.render_widget(Paragraph::new(Span::styled(yes, Style::new().fg(Color::Black).bg(C_BAD).bold())), yr);
-    f.render_widget(Paragraph::new(Span::styled(no, Style::new().fg(Color::Black).bg(C_DIM).bold())), nr);
+    f.render_widget(Paragraph::new(Span::styled(no, Style::new().fg(Color::Black).bg(C_BTN_DIM).bold())), nr);
 }
 
 fn draw_admin(f: &mut Frame, area: Rect, net: &NetSnap, app: &App, hits: &mut Hits) {
@@ -771,11 +810,15 @@ fn draw_admin(f: &mut Frame, area: Rect, net: &NetSnap, app: &App, hits: &mut Hi
             if admins.is_empty() {
                 lines.push(Line::styled("  (none)", Style::new().fg(C_DIM)));
             }
+            let names = admins.iter().map(|(sid, me)| admin_name(net, sid, *me));
+            let longest_name = names.map(|n| n.chars().count()).max().unwrap_or(0);
+            // Bullet, key and "(you)" take about 23 columns.
+            let name_w = longest_name.min(usize::from(area.width).saturating_sub(23)).max(16);
             for (sid, is_self) in admins {
                 let name = admin_name(net, sid, *is_self);
                 lines.push(Line::from(vec![
                     Span::styled("  ● ", Style::new().fg(C_ACCENT)),
-                    Span::styled(format!("{:<16}  ", trunc(&name, 16)), Style::new()),
+                    Span::styled(format!("{:<name_w$}  ", trunc(&name, name_w)), Style::new()),
                     Span::styled(sid.clone(), Style::new().fg(C_DIM)),
                     Span::styled(if *is_self { "  (you)" } else { "" }, Style::new().fg(C_DIM)),
                 ]));
@@ -806,7 +849,7 @@ fn draw_admin(f: &mut Frame, area: Rect, net: &NetSnap, app: &App, hits: &mut Hi
         let text = format!(" {k} {l} ");
         let w = (text.chars().count() as u16).min(area.width.saturating_sub(2));
         let rect = Rect { x: area.x + 2, y, width: w, height: 1 };
-        let bg = if *gated && !net.is_admin() { C_DIM } else { *col };
+        let bg = if *gated && !net.is_admin() { C_BTN_DIM } else { *col };
         hits.admin_btns.push((rect, *b));
         f.render_widget(Paragraph::new(Span::styled(text, Style::new().fg(Color::Black).bg(bg).bold())), rect);
     }
@@ -924,6 +967,14 @@ fn fmt_ago(ts: Option<u64>, now: u64) -> String {
     } else {
         format!("{}d", d / 86400)
     }
+}
+
+/// Length in characters of the longest item, 0 when there are none.
+fn longest<'a>(items: impl Iterator<Item = &'a str>) -> u16 {
+    items
+        .map(|s| u16::try_from(s.chars().count()).unwrap_or(u16::MAX))
+        .max()
+        .unwrap_or(0)
 }
 
 fn trunc(s: &str, max: usize) -> String {
@@ -1149,5 +1200,74 @@ mod invite_tests {
         click(&mut app, r.x + 1, r.y);
         assert!(matches!(app.mode, Mode::Normal));
         assert!(app.toast.as_ref().is_some_and(|t| t.text.contains("admins only")));
+    }
+
+    fn draw_at(app: &mut App, w: u16) -> (ratatui::buffer::Buffer, String) {
+        let mut t = Terminal::new(TestBackend::new(w, 30)).unwrap();
+        t.draw(|f| draw(f, app)).unwrap();
+        let b = t.backend().buffer().clone();
+        let text = (0..b.area.height)
+            .map(|y| (0..b.area.width).map(|x| b[(x, y)].symbol().to_string()).collect::<String>())
+            .collect::<Vec<_>>()
+            .join("\n");
+        (b, text)
+    }
+
+    fn app_with_names(net: &str, host: &str) -> App {
+        use crate::model::{NetSnap, PeerSnap, Snapshot};
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let mut app = App::new(tx);
+        let peer = PeerSnap { key: "k".into(), hostname: host.into(), ip: "10.0.0.2".into(), ..Default::default() };
+        let net = NetSnap { name: net.into(), role: "member".into(), peers: vec![peer], ..Default::default() };
+        app.snapshot = Some(Snapshot { networks: vec![net], ..Default::default() });
+        app
+    }
+
+    // TUI-NAME-001
+    #[test]
+    fn long_names_show_in_full_in_a_wide_window() {
+        let (net, host) = ("a-very-long-network-name-indeed", "a-very-long-host-name-here");
+        let mut app = app_with_names(net, host);
+        let (_, narrow) = draw_at(&mut app, 80);
+        assert!(!narrow.contains(host), "80 columns has no room");
+        assert_eq!(app.hits.nets[0].width, 22, "sidebar grew at 80 columns");
+        let (_, wide) = draw_at(&mut app, 160);
+        let row = app.hits.peers[0].0.y as usize;
+        assert!(wide.lines().nth(row).unwrap().contains(host), "peer row truncated");
+        let row = app.hits.nets[0].y as usize;
+        assert!(wide.lines().nth(row).unwrap().contains(net), "sidebar truncated");
+    }
+
+    // TUI-NAME-001: both names need more than there is; each gets a share.
+    #[test]
+    fn spare_width_is_shared_between_sidebar_and_host_column() {
+        let mut app = app_with_names(&"n".repeat(60), &"h".repeat(60));
+        draw_at(&mut app, 100);
+        assert_eq!(app.hits.nets[0].width, 32);
+        assert_eq!(app.hits.peers[0].0.width, 66);
+    }
+
+    // TUI-COLOR-001
+    #[test]
+    fn button_backgrounds_are_base_colours() {
+        const BASE: [Color; 5] = [Color::Gray, Color::Green, Color::Yellow, Color::Red, Color::Cyan];
+        let check = |b: &ratatui::buffer::Buffer, r: Rect| {
+            let bg = b[(r.x, r.y)].bg;
+            assert!(BASE.contains(&bg), "button at {r:?} has background {bg:?}");
+        };
+        let mut app = app_with_names("n", "h");
+        app.tab = crate::app::Tab::Admin;
+        let (b, _) = draw_at(&mut app, 120);
+        assert!(!app.hits.buttons.is_empty() && !app.hits.admin_btns.is_empty());
+        app.hits.buttons.iter().for_each(|(r, _)| check(&b, *r));
+        app.hits.admin_btns.iter().for_each(|(r, _)| check(&b, *r));
+        app.mode = Mode::Invite { network: "n".into(), code: "C".into(), id: "i".into(), qr: "#".into() };
+        let (b, _) = draw_at(&mut app, 120);
+        app.hits.invite_btns.iter().for_each(|(r, _)| check(&b, *r));
+        app.mode = Mode::Confirm { prompt: "sure?".into(), action: crate::action::Action::Shutdown };
+        let (b, _) = draw_at(&mut app, 120);
+        let yes = app.hits.confirm_yes.unwrap();
+        check(&b, yes);
+        check(&b, Rect { x: yes.right() + 4, ..yes });
     }
 }
