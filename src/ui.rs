@@ -1093,7 +1093,7 @@ mod invite_tests {
         open(&mut app);
         let r = app.hits.invite_btns.iter().find(|(_, b)| *b == InviteBtn::Copy).unwrap().0;
         click(&mut app, r.x + 1, r.y);
-        assert!(app.toast.as_ref().is_some_and(|t| t.text.contains("copied")), "Copy button did nothing");
+        assert!(app.toast.as_ref().is_some_and(|t| t.text.contains("invite")), "Copy button did nothing");
         assert!(matches!(app.mode, Mode::Invite { .. }));
         let r = app.hits.invite_btns.iter().find(|(_, b)| *b == InviteBtn::Close).unwrap().0;
         click(&mut app, r.x + r.width - 1, r.y);

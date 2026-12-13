@@ -28,10 +28,8 @@ class InviteCardKeepsOpen(Req):
     - a click on the card itself does nothing; the card used to vanish, so
       the invite was lost. It closes only by Esc, Enter, q, the `Esc close`
       button, or a click outside the card;
-    - copy (`y`, `c`, the `y copy` button) sends the invite to the terminal
-      clipboard with OSC 52 and also to the first installed system tool of
-      wl-copy, xclip, xsel; the toast names what was used and says that
-      `m` then a drag selects text by hand when nothing pastes;
+    - copy (`y`, `c`, the `y copy` button) copies the invite as TUI-CLIP-001
+      describes; when no tool succeeds the toast says `w` saves it;
     - `m` (button `m select text`, `m mouse on` while off) toggles mouse
       capture so the terminal can select the code text natively;
     - the card is at least 66 columns wide when the window allows, so all
@@ -94,4 +92,19 @@ class DebDependsPython3(Req):
     """REQUIREMENT-ID: DEB-008
 
     packaging/deb.toml declares Depends python3 (the invite share child).
+    """
+
+
+class ClipboardCopy(Req):
+    """REQUIREMENT-ID: TUI-CLIP-001
+
+    Every copy (invite, peer IP) sends the text to the terminal clipboard
+    with OSC 52, which serves SSH sessions, and to a clipboard tool chosen by
+    session: pbcopy on macOS outside SSH, wl-copy when WAYLAND_DISPLAY is
+    set, then xclip and xsel when DISPLAY is set. A tool counts only if it exits successfully; otherwise
+    the next is tried. The toast names the tool that worked. When none did,
+    it is an error toast saying the text went to the terminal only, never
+    that it was copied, because some terminals (VTE) ignore OSC 52. The toast
+    names the remedy for this platform and session.
+    packaging/deb.toml recommends `xclip | wl-clipboard`.
     """

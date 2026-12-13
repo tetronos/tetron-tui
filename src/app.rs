@@ -726,11 +726,10 @@ impl App {
         );
     }
 
-    /// Copy the selected peer's overlay IP to the clipboard (OSC 52).
+    /// Copy the selected peer's overlay IP to the clipboard.
     fn copy_sel_ip(&mut self) {
         let Some(ip) = self.cur_peer().map(|p| p.ip.clone()) else { return };
-        self.copy_clipboard(&ip);
-        self.set_toast(format!("copied {ip}"), false);
+        self.copy_and_report(&ip, &ip, "");
     }
 
     /// Request an SSH session to the selected peer (handled by the main loop,
@@ -752,8 +751,7 @@ impl App {
             InviteBtn::Copy => {
                 if let Mode::Invite { code, .. } = &self.mode {
                     let code = code.clone();
-                    let how = self.copy_everywhere(&code);
-                    self.set_toast(format!("invite copied ({how}); nothing pasted? press m, drag to select"), false);
+                    self.copy_and_report(&code, "invite", ", or w saves it");
                 }
             }
             InviteBtn::Select => self.toggle_mouse(),
@@ -772,32 +770,17 @@ impl App {
         self.invite_scroll.set(v as u16);
     }
 
-    /// Copy `text` with the terminal (OSC 52) and, when one is installed, a
-    /// system clipboard tool (wl-copy, xclip, xsel). Returns what was used.
-    fn copy_everywhere(&self, text: &str) -> String {
+    /// Send `text` to the terminal (OSC 52, for SSH) and to the session's
+    /// clipboard tool, and say what happened (TUI-CLIP-001).
+    fn copy_and_report(&mut self, text: &str, what: &str, also: &str) {
         self.copy_clipboard(text);
-        let mut used = vec!["terminal"];
-        for (cmd, args) in [
-            ("wl-copy", &[][..]),
-            ("xclip", &["-selection", "clipboard"][..]),
-            ("xsel", &["--clipboard", "--input"][..]),
-        ] {
-            let child = std::process::Command::new(cmd)
-                .args(args)
-                .stdin(std::process::Stdio::piped())
-                .stdout(std::process::Stdio::null())
-                .stderr(std::process::Stdio::null())
-                .spawn();
-            if let Ok(mut c) = child {
-                if let Some(mut si) = c.stdin.take() {
-                    let _ = si.write_all(text.as_bytes());
-                }
-                let _ = c.wait();
-                used.push(cmd);
-                break;
+        match crate::clipboard::copy(text) {
+            Some(tool) => self.set_toast(format!("copied {what} ({tool})"), false),
+            None => {
+                let hint = crate::clipboard::hint();
+                self.set_toast(format!("{what}: sent to terminal only; {hint}{also}"), true)
             }
         }
-        used.join(" + ")
     }
 
     /// Share the shown invite on the LAN with the contrib script

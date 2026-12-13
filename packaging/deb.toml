@@ -10,7 +10,8 @@ section = "net"
 license = "MPL-2.0"
 homepage = "https://github.com/tetronos/tetron-tui"
 # tetron-tui X.Y.z targets tetron core X.Y (suite version policy), so recommend that minor only.
-recommends = ["tetron (>= {minor}), tetron (<< {next_minor})"]
+# TUI-CLIP-001: a clipboard tool for copy.
+recommends = ["tetron (>= {minor}), tetron (<< {next_minor})", "xclip | wl-clipboard"]
 # DEB-007: curl fetches invite URLs (join by URL). DEB-008: python3 runs the invite share script.
 depends = ["curl", "python3"]
 smoke = "tetron-tui --version"

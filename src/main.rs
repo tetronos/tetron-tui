@@ -7,6 +7,7 @@
 mod action;
 mod invite_file;
 mod app;
+mod clipboard;
 mod ipc_client;
 mod join_input;
 mod model;
