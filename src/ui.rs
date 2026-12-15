@@ -256,10 +256,18 @@ fn draw_net_header(f: &mut Frame, area: Rect, net: &NetSnap) {
         Span::styled(trunc(&net.name, name_w), Style::new().fg(C_ACCENT).bold()),
         Span::styled(format!("   role {}", net.role), Style::new().fg(C_DIM)),
     ]);
-    let l2 = Line::from(vec![Span::styled(
-        format!("subnet {}   tun {}   my {}", dash(&net.subnet), dash(&net.tun_name), net.my_ip),
+    // TUI-SELF-001: this node's own name first, so it is the last thing clipped.
+    let host_w = usize::from(area.width).saturating_sub(net.my_ip.len() + 8);
+    let mut l2 = vec![Span::styled("you ", Style::new().fg(C_DIM))];
+    if let Some(h) = net.my_hostname.as_deref().filter(|h| !h.is_empty()) {
+        l2.push(Span::styled(trunc(h, host_w), Style::new().bold()));
+        l2.push(Span::raw("  "));
+    }
+    l2.push(Span::styled(
+        format!("{}   subnet {}   tun {}", net.my_ip, dash(&net.subnet), dash(&net.tun_name)),
         Style::new().fg(C_DIM),
-    )]);
+    ));
+    let l2 = Line::from(l2);
     f.render_widget(Paragraph::new(vec![l1, l2]), area);
 }
 
@@ -1245,6 +1253,31 @@ mod invite_tests {
         draw_at(&mut app, 100);
         assert_eq!(app.hits.nets[0].width, 32);
         assert_eq!(app.hits.peers[0].0.width, 66);
+    }
+
+    // TUI-SELF-001
+    #[test]
+    fn network_header_shows_the_own_hostname_before_the_subnet() {
+        let mut app = app_with_names("alpha", "peer-host");
+        let net = &mut app.snapshot.as_mut().unwrap().networks[0];
+        net.my_hostname = Some("alice-laptop".into());
+        net.my_ip = "10.88.0.5".into();
+        net.subnet = "10.88.0.0/24".into();
+        let (_, text) = draw_at(&mut app, 100);
+        let line = text.lines().find(|l| l.contains("subnet")).expect("header line 2");
+        let (h, ip, sub) = (line.find("alice-laptop"), line.find("10.88.0.5"), line.find("subnet"));
+        assert!(h.is_some() && h < ip && ip < sub, "order you HOST IP subnet: {line}");
+    }
+
+    // TUI-SELF-001: an older daemon sends no hostname.
+    #[test]
+    fn network_header_without_a_hostname_shows_the_ip() {
+        let mut app = app_with_names("alpha", "peer-host");
+        let net = &mut app.snapshot.as_mut().unwrap().networks[0];
+        net.my_ip = "10.88.0.5".into();
+        let (_, text) = draw_at(&mut app, 100);
+        let line = text.lines().find(|l| l.contains("subnet")).expect("header line 2");
+        assert!(line.contains("you 10.88.0.5") && !line.contains("None"), "{line}");
     }
 
     // TUI-COLOR-001

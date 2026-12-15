@@ -26,3 +26,14 @@ class ButtonsVisibleInEightColors(Req):
     buttons (help, quit, close, cancel, admin actions without the key) use
     light grey.
     """
+
+
+class OwnNameInNetworkHeader(Req):
+    """REQUIREMENT-ID: TUI-SELF-001
+
+    The second line of the network header starts with this node's own name on
+    that network: `you HOSTNAME  IP`, before the subnet and the tunnel name,
+    so a user always sees what the others call them. A daemon that does not
+    report the hostname shows `you IP`. The peers table is unchanged: it lists
+    the other members only.
+    """
