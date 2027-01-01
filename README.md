@@ -33,8 +33,6 @@ cargo build --release
 ./target/release/tetron-tui
 ```
 
-The first build is slow: `tetron-proto` pulls in the daemon's `iroh` dependency tree.
-
 ## Versioning
 
 The version (and release tag) tracks tetron core's current **minor**, the same convention the other addons use: `tetron-tui 0.14.x` targets tetron `0.14`. `tetron-proto` is pinned to the matching core revision so the IPC wire format always matches the daemon. Matching the daemon's minor version is the rule of thumb for staying current.

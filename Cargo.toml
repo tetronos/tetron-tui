@@ -1,6 +1,6 @@
 [package]
 name = "tetron-tui"
-version = "0.15.9"
+version = "0.17.0"
 edition = "2024"
 rust-version = "1.91"
 description = "Interactive terminal UI for the tetron P2P mesh VPN"
@@ -13,10 +13,10 @@ path = "src/main.rs"
 [dependencies]
 # Pinned to a core release tag so the msgpack schema matches the daemon.
 # Bump with contrib/bump-proto.sh.
-tetron-proto = { git = "https://github.com/tetronos/tetron", tag = "v0.15.17" }
+tetron-proto = { git = "https://github.com/tetronos/tetron", tag = "v0.17.0" }
 ratatui = "0.29"
 crossterm = { version = "0.28", features = ["event-stream"] }
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time", "sync", "process"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "io-util", "net", "time", "sync", "process"] }
 futures = "0.3"
 anyhow = "1"
 # Invite tickets as a scannable QR rendered with unicode half-blocks.
